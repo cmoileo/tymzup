@@ -1,0 +1,222 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================
+// MODÈLES TIMES UP
+// ============================================
+
+/// Partie de jeu Times Up
+model Game {
+  id        String   @id @default(cuid())
+  code      String   @unique // Code pour rejoindre la partie (ex: "ABC123")
+  name      String?  // Nom optionnel de la partie
+  status    GameStatus @default(WAITING)
+  
+  // Configuration
+  roundDuration    Int @default(60) // Durée d'une manche en secondes
+  cardsPerPlayer   Int @default(5)  // Nombre de cartes par joueur
+  
+  // Relations
+  players   Player[]
+  teams     Team[]
+  cards     Card[]
+  rounds    Round[]
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  startedAt DateTime?
+  endedAt   DateTime?
+
+  @@index([code])
+  @@index([status])
+}
+
+/// Statut d'une partie
+enum GameStatus {
+  WAITING      // En attente de joueurs
+  CARD_SUBMISSION // Phase de soumission des cartes
+  READY        // Prêt à démarrer
+  PLAYING      // En cours de jeu
+  PAUSED       // En pause
+  FINISHED     // Terminée
+}
+
+/// Joueur participant à une partie
+model Player {
+  id        String   @id @default(cuid())
+  name      String
+  isHost    Boolean  @default(false) // Créateur de la partie
+  isOnline  Boolean  @default(true)
+  avatarUrl String?
+  
+  // Relations
+  gameId    String
+  game      Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  
+  teamId    String?
+  team      Team?    @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  
+  // Cartes soumises par ce joueur
+  submittedCards Card[]
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  lastSeenAt DateTime @default(now())
+
+  @@unique([gameId, name]) // Un nom unique par partie
+  @@index([gameId])
+  @@index([teamId])
+}
+
+/// Équipe dans une partie
+model Team {
+  id        String   @id @default(cuid())
+  name      String   // "Équipe A" ou "Équipe B"
+  color     String   @default("#3B82F6") // Couleur de l'équipe
+  
+  // Relations
+  gameId    String
+  game      Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  
+  players   Player[]
+  scores    Score[]
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([gameId, name])
+  @@index([gameId])
+}
+
+/// Carte avec un mot/personnage à faire deviner
+model Card {
+  id        String   @id @default(cuid())
+  text      String   // Le mot ou personnage à faire deviner
+  category  CardCategory @default(CELEBRITY)
+  
+  // Relations
+  gameId    String
+  game      Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  
+  // Joueur qui a soumis cette carte (optionnel si cartes pré-définies)
+  submittedById String?
+  submittedBy   Player? @relation(fields: [submittedById], references: [id], onDelete: SetNull)
+  
+  // État de la carte dans le jeu
+  isGuessed Boolean  @default(false)
+  isSkipped Boolean  @default(false)
+  
+  // Dans quelle manche la carte a été devinée
+  guessedInRoundId String?
+  guessedInRound   Round?  @relation(fields: [guessedInRoundId], references: [id], onDelete: SetNull)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([gameId])
+  @@index([isGuessed])
+}
+
+/// Catégorie de carte
+enum CardCategory {
+  CELEBRITY    // Personnalité célèbre
+  FICTIONAL    // Personnage fictif
+  HISTORICAL   // Personnage historique
+  SPORTS       // Sportif
+  MUSIC        // Musicien/Artiste
+  MOVIE        // Acteur/Film
+  MISC         // Divers
+}
+
+/// Manche de jeu (1, 2 ou 3)
+model Round {
+  id        String   @id @default(cuid())
+  number    Int      // 1, 2 ou 3
+  type      RoundType
+  status    RoundStatus @default(NOT_STARTED)
+  
+  // Relations
+  gameId    String
+  game      Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  
+  scores    Score[]
+  guessedCards Card[]
+  
+  // Équipe en cours de jeu
+  currentTeamId String?
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  startedAt DateTime?
+  endedAt   DateTime?
+
+  @@unique([gameId, number])
+  @@index([gameId])
+}
+
+/// Type de manche
+enum RoundType {
+  DESCRIBE  // Manche 1: Décrire avec des mots
+  ONE_WORD  // Manche 2: Un seul mot
+  MIME      // Manche 3: Mimer
+}
+
+/// Statut d'une manche
+enum RoundStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+/// Score d'une équipe pour une manche
+model Score {
+  id        String   @id @default(cuid())
+  points    Int      @default(0)
+  
+  // Relations
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  
+  roundId   String
+  round     Round    @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([teamId, roundId])
+  @@index([teamId])
+  @@index([roundId])
+}
+
+// ============================================
+// MODÈLES POUR LES CARTES PRÉ-DÉFINIES
+// ============================================
+
+/// Cartes pré-définies dans la base (pour les parties rapides)
+model PredefinedCard {
+  id        String       @id @default(cuid())
+  text      String       @unique
+  category  CardCategory @default(CELEBRITY)
+  difficulty Int         @default(1) // 1 = facile, 2 = moyen, 3 = difficile
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([category])
+  @@index([difficulty])
+}
